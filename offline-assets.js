@@ -1,4 +1,4 @@
-const OFFLINE_VERSION="c6d29bc1060f";
+const OFFLINE_VERSION="9e45c1ffd4c3";
 const OFFLINE_ASSETS=[
   {
     "path": "app.js",
@@ -83,7 +83,7 @@ const OFFLINE_ASSETS=[
   {
     "path": "index.html",
     "size": 4680,
-    "sha256": "bf68f51111b62952b0c842899ff1c930dcc8634ae6cc0e523e41ccfa1fd6547a"
+    "sha256": "1107dd0a1d43a15862c35bd12f4c5c6583651c70cf896320443cb14cf0b17f43"
   },
   {
     "path": "ivl.js",
