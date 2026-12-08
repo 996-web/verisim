@@ -25,9 +25,19 @@ self.onmessage=async({data})=>{
     const files=data.files.filter(f=>f.role!=='generated');
     const sources=files.filter(f=>f.role==='design'||f.role==='test');
     if(!sources.length)throw Error('工程中没有设计或测试源文件。');
-    postMessage({type:'stage',value:'预处理中'});
+    stage='引擎加载';
     let total=0;const chunks=[];
-    const pp=await initPP({print:s=>{if((total+=s.length+1)>8*1024*1024)throw Error('预处理结果超过 8 MiB。');chunks.push(s);},printErr:s=>emit(s,'diag')});
+    let ready=0,runtimeError=false;
+    function preprocessLine(s){if((total+=s.length+1)>8*1024*1024)throw Error('预处理结果超过 8 MiB。');chunks.push(s);}
+    function runtimeLine(s,kind){if(/^(?:ERROR|FATAL):\s+.+?:\d+:/.test(s))runtimeError=true;emit(s,kind);}
+    function engineReady(engine){postMessage({type:'loading',ready:++ready});return engine;}
+    const [pp,cc,rt]=await Promise.all([
+      initPP({print:preprocessLine,printErr:s=>emit(s,'diag')}).then(engineReady),
+      initIVL({print:s=>emit(s,'diag'),printErr:s=>emit(s,'diag')}).then(engineReady),
+      initVVP({print:s=>runtimeLine(s,'out'),printErr:s=>runtimeLine(s,'diag')}).then(engineReady)
+    ]);
+    stage='编译';
+    postMessage({type:'stage',value:'预处理中'});
     mount(pp.FS,files);
     const rcPP=pp.callMain(['-L',...sources.map(f=>f.name)]);
     if(rcPP!==0)throw Error('预处理器退出码 '+rcPP);
@@ -37,15 +47,11 @@ self.onmessage=async({data})=>{
     const wave=prepareWave(text,top,data.auto);
     if(wave.note)emit(wave.note,'info');
     postMessage({type:'stage',value:'编译中'});
-    const cc=await initIVL({print:s=>emit(s,'diag'),printErr:s=>emit(s,'diag')});
     const conf=['basedir:/','module:system.vpi','generation:'+data.gen,'generation:no-specify','root:'+top,'warnings:ip','out:/out.vvp','iwidth:32','widthcap:65536','functor:cprop','functor:nodangle','flag:DLL=vvp.tgt',''].join('\n');
     cc.FS.writeFile('/ivl.conf',conf);cc.FS.writeFile('/combined.v',wave.src);
     const rc=cc.callMain(['-C/ivl.conf','--','/combined.v']);if(rc!==0)throw Error('编译器退出码 '+rc);
     const program=cc.FS.readFile('/out.vvp');if(!program.length)throw Error('编译器没有生成可运行的程序。');
     stage='仿真';flush();postMessage({type:'stage',value:'仿真中'});
-    let runtimeError=false;
-    function runtimeLine(s,kind){if(/^(?:ERROR|FATAL):\s+.+?:\d+:/.test(s))runtimeError=true;emit(s,kind);}
-    const rt=await initVVP({print:s=>runtimeLine(s,'out'),printErr:s=>runtimeLine(s,'diag')});
     const fs=rt.FS;mount(fs,files);fs.writeFile('/sim.vvp',program);
     const writes=new Set(),write=fs.write.bind(fs);let bytes=0;
     fs.write=(stream,buf,off,len,pos,...rest)=>{

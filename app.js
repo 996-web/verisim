@@ -90,16 +90,24 @@ function status(text){$('stat').textContent=text;}
 let task=null;
 function endSim(){clearTimeout(timer);task?.terminate();task=null;$('run').disabled=false;$('stop').disabled=true;}
 function stop(label='已停止'){if(!task)return;endSim();status(label);diag(label,'info');}
-function run(){if(task)return;changeView('console');clearConsole();wave.set(null,null);const w=new Worker('./sim-worker.js',{type:'module'});task=w;
- $('run').disabled=true;$('stop').disabled=false;status('预处理中');let phase='编译';
+function run(){if(task)return;changeView('console');clearConsole();wave.set(null,null);const w=new Worker('./sim-worker.js?startup=2',{type:'module'});task=w;
+ $('run').disabled=true;$('stop').disabled=false;status('正在加载仿真引擎（0/3）');let phase='引擎加载';
+ const runSeconds=prefs.timeout;
+ timer=setTimeout(()=>stop('引擎加载超时 · 3 分钟内未能就绪，请检查网络后重试'),180000);
  w.onmessage=({data:m})=>{if(task!==w)return;
- if(m.type==='stage'){status(m.value);if(m.value==='仿真中')phase='仿真';}
+ if(m.type==='loading')status('正在加载仿真引擎（'+m.ready+'/3）');
+ else if(m.type==='stage'){
+   if(phase==='引擎加载'){
+     clearTimeout(timer);
+     timer=setTimeout(()=>stop('已超时 · '+runSeconds+' 秒'),runSeconds*1000);
+     phase='编译';
+   }
+   status(m.value);if(m.value==='仿真中')phase='仿真';}
  else if(m.type==='log'){for(const row of m.lines)diag(row.s,row.kind);}
  else if(m.type==='error'){endSim();status(m.stage+'错误');diag(m.message,'err');}
  else if(m.type==='done'){endSim();wave.set(m.model,m.output);if(m.issue)diag(m.issue,'warn');
  status(m.issue?'仿真完成 · 波形提示':m.warn?'已完成 · 有警告':'已完成');diag('测试顶层 '+m.top,'info');}};
  w.onerror=e=>{if(task!==w)return;endSim();status(phase+'错误');diag(e.message,'err');};
- timer=setTimeout(()=>stop('已超时 · '+prefs.timeout+' 秒'),prefs.timeout*1000);
  w.postMessage({files:files.filter(f=>f.role!=='generated').map(f=>({...f})),top:prefs.top,gen:prefs.gen,auto:prefs.auto});}
 $('run').onclick=run;$('stop').onclick=()=>stop();$('clear').onclick=clearConsole;$('copyLog').onclick=()=>copy(rawConsole.join('\n'));
 function loadProject(newFiles,opts={},selectName){validate(newFiles);stop();syn.invalidate();files=newFiles.map(f=>({...f}));docs=new Map();active=selectName||files.find(f=>f.role==='design')?.name||files[0].name;secondary='';focusSide='left';
