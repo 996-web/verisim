@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VeriSim · 离线 Verilog 工作台</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="vendor/cm/lib/codemirror.css"><link rel="stylesheet" href="vendor/cm/addon/dialog/dialog.css"><link rel="stylesheet" href="vendor/cm/addon/hint/show-hint.css"><link rel="stylesheet" href="vendor/cm/theme/material-darker.css">
+<link rel="stylesheet" href="original.css"><link rel="stylesheet" href="studio.css">
+<script src="vendor/cm/lib/codemirror.js"></script><script src="vendor/cm/mode/verilog/verilog.js"></script><script src="vendor/cm/addon/edit/matchbrackets.js"></script><script src="vendor/cm/addon/search/searchcursor.js"></script><script src="vendor/cm/addon/dialog/dialog.js"></script><script src="vendor/cm/addon/search/search.js"></script><script src="vendor/cm/addon/hint/show-hint.js"></script></head>
+<body><header><div class="brand"><b>Veri<span>Sim</span></b><span class="ver">离线版</span></div><div class="spacer"></div>
+<select id="examples" aria-label="示例"><option value="">示例工程…</option><option value="gate">门级半加器</option><option value="dataflow">数据流半加器</option><option value="behavioral">行为级半加器</option><option value="shiftreg">移位寄存器</option><option value="counter2">二位计数器</option><option value="include">多文件全加器</option><option value="soc">RISC-V SoC</option><option value="fulladder">全加器</option><option value="halfadder">半加器</option><option value="two_to_four_decoder">2-4 译码器</option><option value="twogates">两级门电路</option></select>
+<button id="projectMenu">工程</button><button id="settings">设置</button><button id="run" title="Ctrl+Enter">▶ Run</button><button id="stop" title="Ctrl+Shift+Enter" disabled>■ Stop</button></header>
+<main id="edit"><section class="pane"><h2><div id="tabs"></div><span class="grow"></span><button id="split" title="切换左右分屏">分屏</button><button data-full="edit">全屏</button></h2><div class="editors"><div id="left" class="editor"></div><div id="right" class="editor" hidden></div></div></section></main>
+<div id="vsplit" title="拖动调整高度"></div>
+<div id="bottom"><div class="tabs"><button class="tab active" data-view="console">控制台</button><button class="tab" data-view="wave">波形</button><button class="tab" data-view="synth">逻辑综合</button><div class="spacer"></div><span id="stat" role="status">就绪</span></div>
+<section id="console" class="view active"><div class="bar"><button id="clear">清空</button><button id="copyLog">复制输出</button></div><pre id="consoleText" aria-live="off"></pre></section>
+<section id="wave" class="view"><div class="bar"><button id="signalToggle">信号列表</button><button id="wfit">适应</button><button id="wminus" aria-label="缩小波形">−</button><button id="wplus" aria-label="放大波形">＋</button><select id="marker" aria-label="当前游标"><option>A</option><option>B</option></select><select id="radix" aria-label="数值进制"><option value="2">二进制</option><option value="8">八进制</option><option selected value="16">十六进制</option><option value="10">十进制</option></select><label><input id="signed" type="checkbox">有符号</label><button id="vcd" disabled>下载 VCD</button><button data-full="wave">全屏</button></div>
+<div id="measure"></div><div class="wavebody"><aside id="signals"></aside><div id="waveArea" tabindex="0"><canvas id="plot"></canvas></div></div></section>
+<section id="synth" class="view"><div class="bar"><select id="mode" aria-label="综合模式"><option value="rtl">RTL 功能单元</option><option value="gates">通用门级</option><option value="ice40">iCE40 技术映射</option></select><label>顶层 <select id="synTop"></select></label><button id="synRun">综合</button><button id="synFit">适应</button><button id="synMinus">−</button><button id="synPlus">＋</button><button data-full="synth">全屏</button><button id="synMore">图与报告</button></div>
+<div id="synStatus" role="status">等待综合</div><div id="synarea"></div></section></div>
+<dialog id="panel"><form method="dialog"><strong id="panelTitle"></strong><button aria-label="关闭">关闭</button></form><div id="panelBody"></div></dialog>
+<div id="notice" role="status"></div><script type="module" src="app.js"></script></body></html>
