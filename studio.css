@@ -9,3 +9,9 @@ header,.pane h2,.tabs,.bar,dialog form{background:var(--surface)}header{gap:9px;
 
 /* Keep the waveform viewport stable when a vertical scrollbar is present. */
 #waveArea{overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
+
+/* Non-blocking editor diagnostics */
+#lintStatus{font-size:12px;white-space:nowrap;color:var(--ink-dim);max-width:155px;overflow:hidden;text-overflow:ellipsis}
+#lintStatus[data-severity=error]{color:var(--bad)}#lintStatus[data-severity=warning]{color:#a06000}.dark #lintStatus[data-severity=warning]{color:#ffc579}
+.CodeMirror .lint-error{text-decoration:underline wavy #e03535;text-underline-offset:3px}.CodeMirror .lint-warning{text-decoration:underline wavy #c38712;text-underline-offset:3px}
+@media(max-width:560px){#lintStatus{max-width:86px;font-size:10px}}

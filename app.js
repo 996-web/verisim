@@ -5,9 +5,10 @@ import {waveView} from './wave.js';
 import {schematic} from './schematic.js?download=1';
 import {loadSimulation,progressText} from './engine-download.js';
 import {codeLink,readLink} from './links.js';
+import {createLint} from './lint.js';
 const $=id=>document.getElementById(id), db=storage();
 let restored=await db.load(),files=[],docs=new Map(),active='',secondary='',focusSide='left',view='console',timer=0,saveTimer=0,versionTimer=0,noticeTimer=0,changed=false;
-const prefs=Object.assign({theme:'light',font:14,timeout:15,auto:true,gen:'2005',split:false,height:44,mode:'rtl',radix:'16',top:'',synTop:''},restored?.prefs||{});
+const prefs=Object.assign({theme:'light',font:14,timeout:15,auto:true,lint:true,gen:'2005',split:false,height:44,mode:'rtl',radix:'16',top:'',synTop:''},restored?.prefs||{});
 function notice(s){$('notice').textContent=s;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('notice').textContent='',4300);}
 function save(name,bytes,type='application/octet-stream'){const link=document.createElement('a');const url=URL.createObjectURL(new Blob([bytes],{type}));link.href=url;link.download=name.split('/').pop();link.click();setTimeout(()=>URL.revokeObjectURL(url),8000);}
 async function copy(s){try{await navigator.clipboard.writeText(s);notice('已复制');}catch{const p=panel('复制文本');const t=p.textarea(s);t.select();}}
@@ -31,10 +32,14 @@ const keywords='module endmodule input output inout wire reg logic bit signed un
 function hint(cm){cm.showHint({completeSingle:false,hint:editor=>{const p=editor.getCursor(),line=editor.getLine(p.line),word=line.slice(0,p.ch).match(/[\w$]+$/)?.[0]||'';
  const terms=new Set([...keywords,...(editor.getValue().match(/[a-zA-Z_$][\w$]*/g)||[])]);return {list:[...terms].filter(t=>t!==word&&t.startsWith(word)).sort().slice(0,100),from:{line:p.line,ch:p.ch-word.length},to:p};}});}
 const editors={left:CodeMirror($('left'),cmOptions),right:CodeMirror($('right'),cmOptions)};
+let lintDiagnostics=[],lintMessage='语法检查准备中';
+const lint=createLint({getFiles:()=>files,getOptions:()=>prefs,getDocs:()=>docs,getBinaries:()=>prepareSimulation(),initialEnabled:prefs.lint!==false,
+ onStatus:(message,diagnostics=[])=>{lintMessage=message;lintDiagnostics=diagnostics;const b=$('lintStatus');b.textContent=message;b.title=message;b.dataset.severity=diagnostics.some(d=>d.severity==='error')?'error':diagnostics.some(d=>d.severity==='warning')?'warning':'';}});
+$('lintStatus').onclick=()=>{const p=panel('实时语法检查');p.pre(lintMessage);for(const d of lintDiagnostics){const title=(d.severity==='warning'?'警告':'错误')+' · '+(d.file?d.file+':'+d.line:'工程');p.title(title);p.pre(d.message);if(d.file&&files.some(f=>f.name===d.file))p.button('跳转到源码',()=>{p.close();openFile(d.file,d.line);});}if(!lintDiagnostics.length)p.pre('检查在停止输入后自动运行；仅编译，不执行仿真。');};
 const blank=()=>new CodeMirror.Doc('','text/plain');
 function lang(f){return /\.(v|sv|vh|svh)$/i.test(f.name)?(/\.s(v|vh)$/i.test(f.name)||prefs.gen!=='2005'?'text/x-systemverilog':'text/x-verilog'):'text/plain';}
-function doc(f){if(!docs.has(f.name)){const d=new CodeMirror.Doc(f.src,lang(f));docs.set(f.name,d);
- d.on('change',()=>{f.src=d.getValue();if(['design','include','data'].includes(f.role))syn.invalidate();dirty();clearTimeout(versionTimer);versionTimer=setTimeout(refreshTops,220);});}return docs.get(f.name);}
+function doc(f){if(!docs.has(f.name)){const d=new CodeMirror.Doc(f.src,lang(f));docs.set(f.name,d);lint.applyToDoc(f.name,d);
+ d.on('change',()=>{f.src=d.getValue();lint.schedule();if(['design','include','data'].includes(f.role))syn.invalidate();dirty();clearTimeout(versionTimer);versionTimer=setTimeout(refreshTops,220);});}return docs.get(f.name);}
 function snapshot(){const positions={};for(const [n,d] of docs){const scroll=d.getEditor()?.getScrollInfo();positions[n]={a:d.getCursor('anchor'),h:d.getCursor('head'),x:scroll?.left??d.scrollLeft,y:scroll?.top??d.scrollTop};}
  return {time:Date.now(),files:files.map(({name,role,src})=>({name,role,src})),active,secondary,focusSide,view,prefs:{...prefs},positions};}
 function dirty(){changed=true;clearTimeout(saveTimer);saveTimer=setTimeout(()=>db.write(snapshot()).catch(e=>notice(e.message)),160);}
@@ -81,7 +86,7 @@ const wave=waveView({$,save,notice,prefs,dirty});
 function setGenerated(f){const existing=files.filter(x=>x.role==='generated');for(const old of existing)docs.delete(old.name);files=files.filter(x=>x.role!=='generated');
  if(f){if(files.some(x=>x.name===f.name)){let i=1;while(files.some(x=>x.name==='generated/'+i+'_'+f.name))i++;f.name='generated/'+i+'_'+f.name;}files.push(f);}
  if(existing.length||f){showEditors();dirty();}}
-const syn=schematic({$,prefs,dirty,panel,notice,save,copy,diagnostic:(s)=>diag(s,'err','综合'),generated:setGenerated,design:()=>files.map(f=>({...f})),options:()=>prefs});
+const syn=schematic({$,prefs,dirty,panel,notice,save,copy,diagnostic:(s)=>diag(s,'err','综合'),generated:setGenerated,design:()=>files.map(f=>({...f})),options:()=>prefs,openSource:(path,line)=>{const go=()=>{document.querySelector('.expanded')?.classList.remove('expanded');openFile(path,line);};if(document.fullscreenElement)document.exitFullscreen().then(go,go);else go();}});
 function topChoices(role){return [...new Set(files.filter(f=>f.role===role).flatMap(f=>modules(f.src).map(m=>m.name)))];}
 function refreshTops(){const names=topChoices('design');if(prefs.synTop&&!names.includes(prefs.synTop))names.push(prefs.synTop);fill($('synTop'),[['','自动'],...names.map(n=>[n,n])],prefs.synTop);}
 function changeView(v){view=v;document.querySelectorAll('.view').forEach(n=>n.classList.toggle('active',n.id===v));document.querySelectorAll('[data-view]').forEach(n=>n.classList.toggle('active',n.dataset.view===v));
@@ -106,9 +111,9 @@ function prepareSimulation(){
  });
 }
 let task=null;
-function endSim(){clearTimeout(timer);task?.terminate();task=null;$('run').disabled=false;$('stop').disabled=true;}
+function endSim(){clearTimeout(timer);task?.terminate();task=null;$('run').disabled=false;$('stop').disabled=true;lint.resume();}
 function stop(label='已停止'){if(!task)return;endSim();status(label);diag(label,'info');}
-function run(){if(task)return;changeView('console');clearConsole();wave.set(null,null);const w=new Worker('./sim-worker.js?download=1',{type:'module'});task=w;
+function run(){if(task)return;lint.suspend();changeView('console');clearConsole();wave.set(null,null);const w=new Worker('./sim-worker.js?download=1',{type:'module'});task=w;
  $('run').disabled=true;$('stop').disabled=false;status('等待仿真引擎');let phase='引擎加载';
  const runSeconds=prefs.timeout;
  w.onmessage=({data:m})=>{if(task!==w)return;
@@ -136,7 +141,7 @@ $('run').onclick=run;$('stop').onclick=()=>stop();$('clear').onclick=clearConsol
 function loadProject(newFiles,opts={},selectName){validate(newFiles);stop();syn.invalidate();files=newFiles.map(f=>({...f}));docs=new Map();active=selectName||files.find(f=>f.role==='design')?.name||files[0].name;secondary='';focusSide='left';
  const validTop=v=>typeof v==='string'&&/^[A-Za-z_][\w$]*$/.test(v)?v:'';
  prefs.top=validTop(opts.top);prefs.synTop=validTop(opts.synTop);if(['2005','2009','2012'].includes(opts.gen))prefs.gen=opts.gen;
- showEditors();refreshTops();wave.set(null,null);clearConsole();status('就绪');dirty();}
+ showEditors();refreshTops();wave.set(null,null);clearConsole();status('就绪');lint.schedule();dirty();}
 async function example(k){let e=EXAMPLES[k];if(!e){const paths=k==='soc'?['examples/riscv-soc/design.v','examples/riscv-soc/testbench.v']:['examples/basic/'+k+'.v','examples/basic/'+k+'_tb.v'];
  const res=await Promise.all(paths.map(async p=>{const r=await fetch(p);if(!r.ok)throw Error('读取本地示例失败 '+p);return r.text();}));e={design:res[0],tb:res[1]};}
  loadProject([{name:'design.v',role:'design',src:e.design},{name:'testbench.v',role:'test',src:e.tb},...(e.extra||[]).map(f=>({...f,role:'include'}))]);}
@@ -152,7 +157,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelect
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();db.write(snapshot()).then(()=>notice('工程已保存到本机浏览器')).catch(err=>notice(err.message));}},true);
 const grip=$('vsplit');grip.onpointerdown=e=>{grip.setPointerCapture(e.pointerId);};grip.onpointermove=e=>{if(!grip.hasPointerCapture(e.pointerId))return;
  prefs.height=Math.max(20,Math.min(78,100*(innerHeight-e.clientY)/innerHeight));$('bottom').style.height=prefs.height+'%';};grip.onpointerup=()=>{Object.values(editors).forEach(cm=>cm.refresh());dirty();};
-function newFile(f){validate([...files,f]);files.push(f);if(['design','include','data'].includes(f.role))syn.invalidate();openFile(f.name);refreshTops();dirty();}
+function newFile(f){validate([...files,f]);files.push(f);if(['design','include','data'].includes(f.role))syn.invalidate();openFile(f.name);refreshTops();lint.schedule();dirty();}
 function unique(n){if(!files.some(f=>f.name===n))return n;const i=n.lastIndexOf('.'),stem=i<0?n:n.slice(0,i),ext=i<0?'':n.slice(i);let j=2;while(files.some(f=>f.name===stem+'_'+j+ext))j++;return stem+'_'+j+ext;}
 function pickFile(accept){return new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept=accept;input.hidden=true;document.body.append(input);
  const finish=file=>{input.remove();resolve(file);};input.onchange=()=>finish(input.files[0]);input.oncancel=()=>finish(null);input.click();});}
@@ -160,10 +165,10 @@ function settings(){const p=panel('设置');
  p.select('主题',[['light','浅色'],['dark','深色']],prefs.theme,v=>{prefs.theme=v;applyPrefs();wave.draw();dirty();});
  const font=p.input('代码字号（px）',prefs.font,'number');font.min=10;font.max=32;font.onchange=()=>{prefs.font=Math.min(32,Math.max(10,Number(font.value)||14));font.value=prefs.font;applyPrefs();dirty();};
  const t=p.input('运行超时（秒）',prefs.timeout,'number');t.min=1;t.max=300;t.onchange=()=>{prefs.timeout=Math.min(300,Math.max(1,Number(t.value)||15));t.value=prefs.timeout;dirty();};
- p.check('自动记录波形',prefs.auto,v=>{prefs.auto=v;dirty();});p.check('左右分屏',prefs.split,toggleSplit);
- p.select('语言版本',[['2005','Verilog 2005'],['2009','SystemVerilog 2009'],['2012','SystemVerilog 2012']],prefs.gen,v=>{prefs.gen=v;syn.invalidate();showEditors();dirty();});
- const tops=[...new Set([...topChoices('test'),...topChoices('design')])];p.select('测试顶层',[['','自动识别'],...tops.map(n=>[n,n])],prefs.top,v=>{prefs.top=v;dirty();});
- const manual=p.input('手动指定顶层（支持宏生成的模块）',prefs.top);manual.onchange=()=>{if(!manual.value||/^[A-Za-z_][\w$]*$/.test(manual.value)){prefs.top=manual.value;dirty();}else notice('顶层应为模块标识符');};
+ p.check('实时语法检查',prefs.lint!==false,v=>{prefs.lint=v;lint.setEnabled(v);dirty();});p.check('自动记录波形',prefs.auto,v=>{prefs.auto=v;dirty();});p.check('左右分屏',prefs.split,toggleSplit);
+ p.select('语言版本',[['2005','Verilog 2005'],['2009','SystemVerilog 2009'],['2012','SystemVerilog 2012']],prefs.gen,v=>{prefs.gen=v;syn.invalidate();showEditors();lint.schedule();dirty();});
+ const tops=[...new Set([...topChoices('test'),...topChoices('design')])];p.select('测试顶层',[['','自动识别'],...tops.map(n=>[n,n])],prefs.top,v=>{prefs.top=v;lint.schedule();dirty();});
+ const manual=p.input('手动指定顶层（支持宏生成的模块）',prefs.top);manual.onchange=()=>{if(!manual.value||/^[A-Za-z_][\w$]*$/.test(manual.value)){prefs.top=manual.value;lint.schedule();dirty();}else notice('顶层应为模块标识符');};
  const sm=p.input('综合顶层（可留空）',prefs.synTop);sm.onchange=()=>{if(!sm.value||/^[A-Za-z_][\w$]*$/.test(sm.value)){prefs.synTop=sm.value;syn.invalidate();refreshTops();dirty();}};
  p.pre('运行 Ctrl+Enter   停止 Ctrl+Shift+Enter\n查找 Ctrl+F   替换 Ctrl+H   补全 Ctrl+Space\n撤销 Ctrl+Z   重做 Ctrl+Y / Ctrl+Shift+Z   保存 Ctrl+S');}
 $('settings').onclick=settings;
@@ -173,12 +178,12 @@ function generator(){const design=files.filter(f=>f.role==='design');const names
  const txt=p.textarea('');function preview(guess){const src=design.find(f=>modules(f.src).some(m=>m.name===selected)).src;
  try{if(guess){const draft=makeBench(src,selected);clk.value=draft.match(/always #5 ([\w$]+)/)?.[1]||'';const match=draft.match(/#12 ([\w$]+) = ([01]);/);rst.value=match?.[1]||'';low=match?.[2]==='1';lowBox.checked=low;}txt.value=makeBench(src,selected,{clock:clk.value.trim(),reset:rst.value.trim(),activeLow:low});}catch(e){txt.value='';notice(e.message);}}
  clk.onchange=rst.onchange=()=>preview(false);preview(true);
- p.button('新建可编辑测试文件',()=>{if(!txt.value.trim())throw Error('生成内容为空。');const name=unique(selected+'_tb.v');newFile({name,role:'test',src:txt.value});prefs.top=modules(txt.value)[0]?.name||'';dirty();p.close();});}
+ p.button('新建可编辑测试文件',()=>{if(!txt.value.trim())throw Error('生成内容为空。');const name=unique(selected+'_tb.v');newFile({name,role:'test',src:txt.value});prefs.top=modules(txt.value)[0]?.name||'';lint.schedule();dirty();p.close();});}
 function projectMenu(){const p=panel('工程与文件'),f=current();
- p.title('当前文件 · '+f.name);p.select('文件角色',Object.entries(roles),f.role,v=>{if(f.role==='generated'||v==='generated'){notice('生成网表由综合器管理');projectMenu();return;}f.role=v;syn.invalidate();showEditors();refreshTops();dirty();});
+ p.title('当前文件 · '+f.name);p.select('文件角色',Object.entries(roles),f.role,v=>{if(f.role==='generated'||v==='generated'){notice('生成网表由综合器管理');projectMenu();return;}f.role=v;syn.invalidate();showEditors();refreshTops();lint.schedule();dirty();});
  p.button('新建文件',()=>{const name=prompt('工程内的相对文件名','module.v');if(!name)return;newFile({name,role:suggestRole(name),src:''});p.close();});
- p.button('重命名',()=>{if(f.role==='generated')throw Error('生成网表只读。');const name=prompt('新的相对文件名',f.name);if(!name||name===f.name)return;validate(files.map(v=>v===f?{...f,name}:v));docs.delete(f.name);f.name=name;syn.invalidate();openFile(name);refreshTops();p.close();});
- p.button('移出工程',()=>{if(!files.some(v=>v!==f&&v.role!=='generated'))throw Error('工程至少要保留一个可编辑文件。');if(!confirm('从当前工程移出 '+f.name+'？'))return;files=files.filter(v=>v!==f);docs.delete(f.name);syn.invalidate();showEditors();refreshTops();dirty();p.close();});
+ p.button('重命名',()=>{if(f.role==='generated')throw Error('生成网表只读。');const name=prompt('新的相对文件名',f.name);if(!name||name===f.name)return;validate(files.map(v=>v===f?{...f,name}:v));docs.delete(f.name);f.name=name;syn.invalidate();openFile(name);refreshTops();lint.schedule();p.close();});
+ p.button('移出工程',()=>{if(!files.some(v=>v!==f&&v.role!=='generated'))throw Error('工程至少要保留一个可编辑文件。');if(!confirm('从当前工程移出 '+f.name+'？'))return;files=files.filter(v=>v!==f);docs.delete(f.name);syn.invalidate();showEditors();refreshTops();lint.schedule();dirty();p.close();});
  p.button('清空当前文件',()=>{if(f.role==='generated')throw Error('生成网表只读。');if(confirm('清空 '+f.name+' 的代码？可在编辑器中撤销。')){doc(f).setValue('');p.close();}});
  p.button('导入单个文件',async()=>{const file=await pickFile('.v,.sv,.vh,.svh,.hex,.mem,.dat,.txt');if(!file)return;if(file.size>8*1024*1024)throw Error('单文件超过 8 MiB。');newFile({name:unique(file.name),role:suggestRole(file.name),src:await file.text()});p.close();});
  p.button('导出当前文件',()=>save(f.name,f.src,'text/plain;charset=utf-8'));
@@ -198,3 +203,5 @@ setTimeout(()=>prepareSimulation().catch(()=>{/* The download row offers a retry
 if(/[?&](design|testbench)=/.test(location.search)||/(^#|&)(d|t)=/.test(location.hash)){
  if(!restored||confirm('使用链接中的设计与测试代码替换上一次工程？'))try{loadProject(await readLink(location.href));history.replaceState(null,'',location.pathname);}catch(e){notice(e.message);}
 }
+
+if(prefs.lint!==false)lint.schedule();else lint.setEnabled(false);

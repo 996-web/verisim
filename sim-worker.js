@@ -16,6 +16,7 @@ function sourceModules(text,accepted){
   return found;
 }
 self.onmessage=async({data})=>{
+  const compileOnly=data.compileOnly===true;
   let stage='编译',used=0,lineCount=0,lines=[],warn=false,logTimer=0,exhausted=false;
   const flush=()=>{clearTimeout(logTimer);logTimer=0;if(lines.length)postMessage({type:'log',lines:lines.splice(0)});};
   function abortLimit(message){if(!exhausted){exhausted=true;flush();postMessage({type:'error',stage,message});}throw Error(message);}
@@ -34,7 +35,7 @@ self.onmessage=async({data})=>{
     const [pp,cc,rt]=await Promise.all([
       initPP({wasmBinary:data.binaries?.[0],print:preprocessLine,printErr:s=>emit(s,'diag')}).then(engineReady),
       initIVL({wasmBinary:data.binaries?.[1],print:s=>emit(s,'diag'),printErr:s=>emit(s,'diag')}).then(engineReady),
-      initVVP({wasmBinary:data.binaries?.[2],print:s=>runtimeLine(s,'out'),printErr:s=>runtimeLine(s,'diag')}).then(engineReady)
+      compileOnly?Promise.resolve(null):initVVP({wasmBinary:data.binaries?.[2],print:s=>runtimeLine(s,'out'),printErr:s=>runtimeLine(s,'diag')}).then(engineReady)
     ]);
     stage='编译';
     postMessage({type:'stage',value:'预处理中'});
@@ -43,13 +44,19 @@ self.onmessage=async({data})=>{
     if(rcPP!==0)throw Error('预处理器退出码 '+rcPP);
     const text=chunks.join('\n')+'\n';
     const tb=files.filter(f=>f.role==='test'), names=sourceModules(text,new Set((tb.length?tb:sources).map(f=>f.name)));
-    const top=chooseTop(data.top?modules(text).map(m=>m.name):names,text,data.top);
-    const wave=prepareWave(text,top,data.auto);
+    // While editing, an incomplete module or ambiguous top should not prevent
+    // the compiler itself from pointing to the source line with a syntax error.
+    // With no explicit root, Icarus selects root modules during elaboration.
+    let top;
+    if(compileOnly){try{top=chooseTop(data.top?modules(text).map(m=>m.name):names,text,data.top);}catch{top=data.top||'';}}
+    else top=chooseTop(data.top?modules(text).map(m=>m.name):names,text,data.top);
+    const wave=compileOnly?{src:text,expect:false,note:''}:prepareWave(text,top,data.auto);
     if(wave.note)emit(wave.note,'info');
     postMessage({type:'stage',value:'编译中'});
-    const conf=['basedir:/','module:system.vpi','generation:'+data.gen,'generation:no-specify','root:'+top,'warnings:ip','out:/out.vvp','iwidth:32','widthcap:65536','functor:cprop','functor:nodangle','flag:DLL=vvp.tgt',''].join('\n');
+    const conf=['basedir:/','module:system.vpi','generation:'+data.gen,'generation:no-specify',...(top?['root:'+top]:[]),'warnings:ip','out:/out.vvp','iwidth:32','widthcap:65536','functor:cprop','functor:nodangle','flag:DLL=vvp.tgt',''].join('\n');
     cc.FS.writeFile('/ivl.conf',conf);cc.FS.writeFile('/combined.v',wave.src);
     const rc=cc.callMain(['-C/ivl.conf','--','/combined.v']);if(rc!==0)throw Error('编译器退出码 '+rc);
+    if(compileOnly){flush();postMessage({type:'checked',warn,top});return;}
     const program=cc.FS.readFile('/out.vvp');if(!program.length)throw Error('编译器没有生成可运行的程序。');
     stage='仿真';flush();postMessage({type:'stage',value:'仿真中'});
     const fs=rt.FS;mount(fs,files);fs.writeFile('/sim.vvp',program);
