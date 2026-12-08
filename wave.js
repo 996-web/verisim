@@ -40,7 +40,7 @@ export function waveView({$,save,notice,prefs,dirty}){
       while(t<start+span){const a=value(k,j<0?'x':s[j][1]),end=Math.min(s[j+1]?.[0]??Infinity,start+span);
         const x=X(t),xx=X(end),cw=xx-x;const high=y+6,low=y+25,mid=y+16;
         if(single){if(/^[xz]$/i.test(a)){ctx.fillStyle=a.toLowerCase()==='x'?'#c7575266':'#8496aa55';ctx.fillRect(x,high,Math.max(1,cw),low-high);if(cw>16){ctx.fillStyle=color('--ink');ctx.fillText(a,x+3,mid+4);}}
-          else{const vy=a==='1'?high:low;line(x,vy,xx,vy,color('--wave'));if(j>=0&&s[j][0]>=start)line(x,high,x,low,color('--wave'));}}
+          else{const vy=a==='1'?high:low;line(x,vy,xx,vy,color('--wave'));if(j>0&&s[j][0]>=start&&/^[01]$/.test(value(k,s[j-1][1]))&&value(k,s[j-1][1])!==a)line(x,high,x,low,color('--wave'));}}
         else{const d=Math.min(3,cw/2);line(x,mid,x+d,high,color('--trace'));line(x,mid,x+d,low,color('--trace'));line(x+d,high,xx-d,high,color('--trace'));line(x+d,low,xx-d,low,color('--trace'));line(xx-d,low,xx,mid,color('--trace'));line(xx-d,high,xx,mid,color('--trace'));
           if(cw>22){const str=format(k,a);if(ctx.measureText(str).width+6<cw){ctx.fillStyle=color('--ink');ctx.fillText(str,x+4,mid+4);}}}
         if(end>=start+span)break;
