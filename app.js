@@ -2,7 +2,8 @@ import {EXAMPLES} from './examples.js';
 import {modules,roles,safePath,suggestRole,makeBench,explain} from './hdl.js';
 import {validate,pack,unpack,storage} from './project.js';
 import {waveView} from './wave.js';
-import {schematic} from './schematic.js';
+import {schematic} from './schematic.js?download=1';
+import {loadSimulation,progressText} from './engine-download.js';
 import {codeLink,readLink} from './links.js';
 const $=id=>document.getElementById(id), db=storage();
 let restored=await db.load(),files=[],docs=new Map(),active='',secondary='',focusSide='left',view='console',timer=0,saveTimer=0,versionTimer=0,noticeTimer=0,changed=false;
@@ -87,13 +88,29 @@ function changeView(v){view=v;document.querySelectorAll('.view').forEach(n=>n.cl
  if(v==='wave')wave.draw();if(v==='synth')syn.fit();dirty();}
 for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>changeView(b.dataset.view);
 function status(text){$('stat').textContent=text;}
+const simDownload=document.createElement('div'),simMeter=document.createElement('progress'),simLabel=document.createElement('span');
+simDownload.className='bar';simDownload.hidden=true;simMeter.setAttribute('aria-label','仿真引擎下载进度');
+simDownload.append(simMeter,simLabel);$('console').before(simDownload);
+function prepareSimulation(){
+ return loadSimulation((received,total)=>{
+  simDownload.hidden=false;simMeter.hidden=false;simMeter.max=total;simMeter.value=received;
+  simLabel.textContent='仿真引擎下载 '+progressText(received,total);
+ }).then(binaries=>{
+  simDownload.hidden=true;
+  if($('stat').textContent==='就绪')status('仿真引擎已就绪');
+  return binaries;
+ },error=>{
+  simDownload.hidden=false;simMeter.hidden=true;
+  simLabel.textContent='仿真引擎下载失败 · '+error.message+'。点 Run 重试。';
+  throw error;
+ });
+}
 let task=null;
 function endSim(){clearTimeout(timer);task?.terminate();task=null;$('run').disabled=false;$('stop').disabled=true;}
 function stop(label='已停止'){if(!task)return;endSim();status(label);diag(label,'info');}
-function run(){if(task)return;changeView('console');clearConsole();wave.set(null,null);const w=new Worker('./sim-worker.js?startup=2',{type:'module'});task=w;
- $('run').disabled=true;$('stop').disabled=false;status('正在加载仿真引擎（0/3）');let phase='引擎加载';
+function run(){if(task)return;changeView('console');clearConsole();wave.set(null,null);const w=new Worker('./sim-worker.js?download=1',{type:'module'});task=w;
+ $('run').disabled=true;$('stop').disabled=false;status('等待仿真引擎');let phase='引擎加载';
  const runSeconds=prefs.timeout;
- timer=setTimeout(()=>stop('引擎加载超时 · 3 分钟内未能就绪，请检查网络后重试'),180000);
  w.onmessage=({data:m})=>{if(task!==w)return;
  if(m.type==='loading')status('正在加载仿真引擎（'+m.ready+'/3）');
  else if(m.type==='stage'){
@@ -108,7 +125,13 @@ function run(){if(task)return;changeView('console');clearConsole();wave.set(null
  else if(m.type==='done'){endSim();wave.set(m.model,m.output);if(m.issue)diag(m.issue,'warn');
  status(m.issue?'仿真完成 · 波形提示':m.warn?'已完成 · 有警告':'已完成');diag('测试顶层 '+m.top,'info');}};
  w.onerror=e=>{if(task!==w)return;endSim();status(phase+'错误');diag(e.message,'err');};
- w.postMessage({files:files.filter(f=>f.role!=='generated').map(f=>({...f})),top:prefs.top,gen:prefs.gen,auto:prefs.auto});}
+ const job={files:files.filter(f=>f.role!=='generated').map(f=>({...f})),top:prefs.top,gen:prefs.gen,auto:prefs.auto};
+ prepareSimulation().then(binaries=>{
+  if(task!==w)return;
+  status('正在初始化仿真引擎');
+  timer=setTimeout(()=>stop('仿真引擎初始化超时'),180000);
+  w.postMessage({...job,binaries});
+ }).catch(error=>{if(task===w){endSim();status('引擎加载错误');diag(error.message,'err');}});}
 $('run').onclick=run;$('stop').onclick=()=>stop();$('clear').onclick=clearConsole;$('copyLog').onclick=()=>copy(rawConsole.join('\n'));
 function loadProject(newFiles,opts={},selectName){validate(newFiles);stop();syn.invalidate();files=newFiles.map(f=>({...f}));docs=new Map();active=selectName||files.find(f=>f.role==='design')?.name||files[0].name;secondary='';focusSide='left';
  const validTop=v=>typeof v==='string'&&/^[A-Za-z_][\w$]*$/.test(v)?v:'';
@@ -171,6 +194,7 @@ if(restored?.files){try{files=validate(restored.files);active=restored.active;se
 if(!files.length){const e=EXAMPLES.dataflow;files=[{name:'design.v',src:e.design,role:'design'},{name:'testbench.v',src:e.tb,role:'test'}];active='design.v';}
 applyPrefs();showEditors();for(const [n,pos] of Object.entries(restored?.positions||{})){const f=files.find(f=>f.name===n);if(f){const d=doc(f);if(pos.a&&pos.h)d.setSelection(pos.a,pos.h);d.scrollLeft=pos.x||0;d.scrollTop=pos.y||0;if(d.getEditor())d.getEditor().scrollTo(d.scrollLeft,d.scrollTop);}}
 refreshTops();changeView(['console','wave','synth'].includes(view)?view:'console');document.documentElement.dataset.ready='1';
+setTimeout(()=>prepareSimulation().catch(()=>{/* The download row offers a retry via Run. */}),0);
 if(/[?&](design|testbench)=/.test(location.search)||/(^#|&)(d|t)=/.test(location.hash)){
  if(!restored||confirm('使用链接中的设计与测试代码替换上一次工程？'))try{loadProject(await readLink(location.href));history.replaceState(null,'',location.pathname);}catch(e){notice(e.message);}
 }

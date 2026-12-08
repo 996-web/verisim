@@ -19,7 +19,7 @@ function stats(json,top){
   return walk(top);
 }
 self.onmessage=async({data})=>{
- let log='',before=performance.now();const write=chunk=>{if(chunk){log+=typeof chunk==='string'?chunk:decoder.decode(chunk);if(log.length>3e6)throw Error('综合日志超过 3 MB。');}};
+ let log='',stage='综合';const write=chunk=>{if(chunk){log+=typeof chunk==='string'?chunk:decoder.decode(chunk);if(log.length>3e6)throw Error('综合日志超过 3 MB。');}};
  try{
   const files=data.files.filter(f=>!['test','generated'].includes(f.role)), src=files.filter(f=>f.role==='design');
   if(!src.length)throw Error('没有参与综合的设计文件。');
@@ -31,10 +31,23 @@ self.onmessage=async({data})=>{
   const pick=top?'-top '+top:'-auto-top';
   const mode=data.mode==='rtl'?'prep '+pick:data.mode==='ice40'?'synth_ice40 '+(top?'-top '+top:''):'synth '+pick+' -flatten; delete t:$scopeinfo; abc -g AND,OR; opt_clean';
   const cmd='read_verilog '+(data.gen==='2005'?'':'-sv ')+names+'; hierarchy -check '+pick+'; '+mode+'; write_json /verisim_result.json; write_verilog -noattr /verisim_result.v';
+  stage='综合引擎加载';
+  let lastUpdate=-Infinity,remaining=0;
+  await runYosys(null,{}, {fetchProgress({doneLength,totalLength}){
+   remaining=totalLength-doneLength;
+   const now=performance.now();
+   if(now-lastUpdate>=120 || doneLength===totalLength){
+    lastUpdate=now;postMessage({type:'download',received:doneLength,total:totalLength});
+   }
+  }});
+  if(remaining!==0)throw Error('综合引擎资源大小与当前版本不符');
+  stage='综合';
+  postMessage({type:'running'});
+  const before=performance.now();
   const out=await runYosys(['-Q','-p',cmd],tree,{stdout:write,stderr:write});
   if(!out['verisim_result.json']||!out['verisim_result.v'])throw Error('Yosys 没有生成完整网表。');
   const json=JSON.parse(asText(out['verisim_result.json']));const actual=top||Object.keys(json.modules).find(n=>/1$/.test(json.modules[n].attributes?.top||''))||chooseTop(Object.keys(json.modules),src.map(f=>f.src).join('\n'),'');
   const counts=stats(json,actual),elapsed=performance.now()-before;
   postMessage({ok:true,top:actual,counts,elapsed,json,netlist:asText(out['verisim_result.v']),log,mode:data.mode});
- }catch(e){postMessage({ok:false,log,message:e.message||String(e)});}
+ }catch(e){postMessage({ok:false,stage,log,message:e.message||String(e)});}
 };

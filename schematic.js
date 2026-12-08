@@ -1,6 +1,8 @@
+import {progressText} from './engine-download.js';
 const NS='http://www.w3.org/2000/svg';
 export function schematic({$,prefs,dirty,panel,notice,save,copy,diagnostic,generated,design,options}){
  const area=$('synarea'),status=$('synStatus');let engine=null,layout=null,deadline=0,layoutTimer=0,report=null,selected='',svg=null,zoom=1,x=0,y=0,pointer=null,log='',job=0;
+ let readyEngine=null;
  const msg=s=>status.textContent=s;
  function cancel(){engine?.terminate();layout?.terminate();engine=layout=null;clearTimeout(deadline);clearTimeout(layoutTimer);$('synRun').disabled=false;}
  function invalidate(){job++;cancel();report=null;log='';selected='';svg=null;area.replaceChildren();msg('等待综合');generated(null);}
@@ -67,11 +69,18 @@ export function schematic({$,prefs,dirty,panel,notice,save,copy,diagnostic,gener
   p.title('警告与错误');p.diagnostics(log.split('\n').filter(s=>/\b(warning|error):/i.test(s)).join('\n')||'无');p.button('复制综合日志',()=>copy(log));p.title('综合日志');p.pre(log||'尚未运行。');}
  $('synMore').onclick=details;
  $('synRun').onclick=()=>{invalidate();const n=job;const files=design(),opt=options();
-  engine=new Worker('./synth-worker.js',{type:'module'});$('synRun').disabled=true;msg('综合中…');
+  engine=readyEngine||new Worker('./synth-worker.js?download=1',{type:'module'});readyEngine=null;
+  $('synRun').disabled=true;msg('正在加载综合引擎…');
   function failed(s){if(n!==job)return;cancel();if(!log.includes(s))log+='\nERROR: '+s+'\n';msg('综合错误 · '+s);diagnostic(log.split('\n').filter(l=>/warning|error/i.test(l)).join('\n')||s,'综合');}
-  engine.onerror=e=>failed(e.message);engine.onmessage=({data})=>{if(n!==job)return;log=data.log||'';if(!data.ok){failed(log.split('\n').findLast(s=>/ERROR:/.test(s))||data.message);return;}
+  function watchDownload(){clearTimeout(deadline);deadline=setTimeout(()=>failed('综合引擎连续 3 分钟没有加载进度，请重新点综合。'),180000);}
+  engine.onerror=e=>failed(e.message);engine.onmessage=({data})=>{if(n!==job)return;
+   if(data.type==='download'){watchDownload();msg('综合引擎下载 '+progressText(data.received,data.total));return;}
+   if(data.type==='running'){clearTimeout(deadline);deadline=setTimeout(()=>failed('综合超过 120 秒，已终止。'),120000);msg('综合中…');return;}
+   // A completed invocation can reuse Yosys even if the user's design failed to compile.
+   if(data.ok||data.stage==='综合'){readyEngine=engine;engine=null;}
+   log=data.log||'';if(!data.ok){failed(data.stage==='综合引擎加载'?'引擎加载失败 · '+data.message+'。请重新点综合。':log.split('\n').findLast(s=>/ERROR:/.test(s))||data.message);return;}
    cancel();report=data;generated({name:data.top+'_netlist.v',src:data.netlist,role:'generated'});render(data.top);};
-  deadline=setTimeout(()=>failed('综合超过 120 秒，已终止。'),120000);engine.postMessage({files,gen:opt.gen,top:$('synTop').value,mode:$('mode').value});};
+  watchDownload();engine.postMessage({files,gen:opt.gen,top:$('synTop').value,mode:$('mode').value});};
  new ResizeObserver(()=>{if(svg)fit();}).observe(area);
  return {invalidate,fit,details,get report(){return report;}};
 }

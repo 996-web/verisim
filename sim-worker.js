@@ -32,9 +32,9 @@ self.onmessage=async({data})=>{
     function runtimeLine(s,kind){if(/^(?:ERROR|FATAL):\s+.+?:\d+:/.test(s))runtimeError=true;emit(s,kind);}
     function engineReady(engine){postMessage({type:'loading',ready:++ready});return engine;}
     const [pp,cc,rt]=await Promise.all([
-      initPP({print:preprocessLine,printErr:s=>emit(s,'diag')}).then(engineReady),
-      initIVL({print:s=>emit(s,'diag'),printErr:s=>emit(s,'diag')}).then(engineReady),
-      initVVP({print:s=>runtimeLine(s,'out'),printErr:s=>runtimeLine(s,'diag')}).then(engineReady)
+      initPP({wasmBinary:data.binaries?.[0],print:preprocessLine,printErr:s=>emit(s,'diag')}).then(engineReady),
+      initIVL({wasmBinary:data.binaries?.[1],print:s=>emit(s,'diag'),printErr:s=>emit(s,'diag')}).then(engineReady),
+      initVVP({wasmBinary:data.binaries?.[2],print:s=>runtimeLine(s,'out'),printErr:s=>runtimeLine(s,'diag')}).then(engineReady)
     ]);
     stage='编译';
     postMessage({type:'stage',value:'预处理中'});
