@@ -9,3 +9,7 @@
 - 网页入口为根目录的 index.html。使用普通静态 HTTP 服务或 GitHub Pages 访问。
 
 本版基于 [senolgulgonul/verisim 的提交 3006b77](https://github.com/senolgulgonul/verisim/tree/3006b77269aede691484a541d8673e8d2201ea0a)。Icarus 使用[上游对应源码](https://github.com/steveicarus/iverilog/tree/c7530db)，本仓库 build 目录提供构建脚本与补丁。补充教学示例来自[同一作者的 Verilog 示例仓库](https://github.com/senolgulgonul/verilog)。许可证见 LICENSE 和 vendor 中各项目的许可文件。
+
+## 完整离线模式（可选）
+
+设置 → 完整离线模式 → 下载 / 更新离线资源，可校验并缓存所有内置资源。准备完毕后可断网使用内置功能。外部源码链接仍需联网。关闭离线模式不会删除工程。更新站点文件后执行 `node build/update-offline.mjs` 重新生成清单。

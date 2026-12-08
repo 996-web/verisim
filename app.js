@@ -6,6 +6,7 @@ import {schematic} from './schematic.js?download=1';
 import {loadSimulation,progressText} from './engine-download.js';
 import {codeLink,readLink} from './links.js';
 import {createLint} from './lint.js';
+import {openOfflinePanel} from './offline.js';
 const $=id=>document.getElementById(id), db=storage();
 let restored=await db.load(),files=[],docs=new Map(),active='',secondary='',focusSide='left',view='console',timer=0,saveTimer=0,versionTimer=0,noticeTimer=0,changed=false;
 const prefs=Object.assign({theme:'light',font:14,timeout:15,auto:true,lint:true,gen:'2005',split:false,height:44,mode:'rtl',radix:'16',top:'',synTop:''},restored?.prefs||{});
@@ -162,6 +163,7 @@ function unique(n){if(!files.some(f=>f.name===n))return n;const i=n.lastIndexOf(
 function pickFile(accept){return new Promise(resolve=>{const input=document.createElement('input');input.type='file';input.accept=accept;input.hidden=true;document.body.append(input);
  const finish=file=>{input.remove();resolve(file);};input.onchange=()=>finish(input.files[0]);input.oncancel=()=>finish(null);input.click();});}
 function settings(){const p=panel('设置');
+ p.button('完整离线模式',()=>openOfflinePanel({panel,notice}));
  p.select('主题',[['light','浅色'],['dark','深色']],prefs.theme,v=>{prefs.theme=v;applyPrefs();wave.draw();dirty();});
  const font=p.input('代码字号（px）',prefs.font,'number');font.min=10;font.max=32;font.onchange=()=>{prefs.font=Math.min(32,Math.max(10,Number(font.value)||14));font.value=prefs.font;applyPrefs();dirty();};
  const t=p.input('运行超时（秒）',prefs.timeout,'number');t.min=1;t.max=300;t.onchange=()=>{prefs.timeout=Math.min(300,Math.max(1,Number(t.value)||15));t.value=prefs.timeout;dirty();};

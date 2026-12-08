@@ -15,3 +15,5 @@ header,.pane h2,.tabs,.bar,dialog form{background:var(--surface)}header{gap:9px;
 #lintStatus[data-severity=error]{color:var(--bad)}#lintStatus[data-severity=warning]{color:#a06000}.dark #lintStatus[data-severity=warning]{color:#ffc579}
 .CodeMirror .lint-error{text-decoration:underline wavy #e03535;text-underline-offset:3px}.CodeMirror .lint-warning{text-decoration:underline wavy #c38712;text-underline-offset:3px}
 @media(max-width:560px){#lintStatus{max-width:86px;font-size:10px}}
+
+.offline-meter{display:block;width:100%;height:14px;margin:8px 0;accent-color:var(--accent)}
